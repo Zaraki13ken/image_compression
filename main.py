@@ -29,7 +29,7 @@ def main():
     root = build_from_image(img, threshold=args.compression, max_depth=args.max_depth)
 
     print("Сохранение результата без сетки...")
-    img_compressed = render_compressed(root)
+    img_compressed = render_compressed(root, original_size=img_size)
     img_compressed.save(args.output, quality=95)
     print(f"Сохранено: {args.output}")
 

@@ -7,6 +7,19 @@ from quadtree import QuadTree
 
 MAX_PARALLEL_DEPTH = 3
 
+def _channel_variance(img: np.ndarray) -> float:
+    """Вычисляет максимальную дисперсию по каналам R, G, B.
+    
+    :param img: массив (h, w, 3)
+    :return: максимальная дисперсия среди каналов
+    """
+    if img.ndim == 3 and img.shape[2] >= 3:
+        # Дисперсия по каждому каналу отдельно
+        variances = [np.var(img[:, :, c]) for c in range(3)]
+        return max(variances)
+    else:
+        return float(np.var(img))
+
 def _build_quadtree_recursive(img: np.ndarray, level: int = 0, 
                               threshold: float = 0.0, max_depth: int = 10) -> QuadTree:
     """Рекурсивное построение квадродерева."""
@@ -24,7 +37,7 @@ def _build_quadtree_recursive(img: np.ndarray, level: int = 0,
 
     # 3. Блок уже достаточно однородный
     if threshold > 0:
-        if np.var(img) <= threshold:
+        if _channel_variance(img) <= threshold:
             return node
     else:
         first = img[0][0]
@@ -57,14 +70,29 @@ def _build_quadtree_recursive(img: np.ndarray, level: int = 0,
 
 
 def build_from_image(img: Image.Image, threshold: float = 0.0, max_depth: int = 8) -> QuadTree:
-    """Строит квадродерево по изображению."""
+    """Строит квадродерево по изображению (с выравниванием размеров)."""
     img_array = np.array(img.convert('RGB'))
+    h, w = img_array.shape[:2]
+    
+    # Дополняем до чётных размеров (или до степени двойки, если нужно)
+    pad_h = h % 2
+    pad_w = w % 2
+    if pad_h or pad_w:
+        img_array = np.pad(
+            img_array,
+            ((0, pad_h), (0, pad_w), (0, 0)),
+            mode='edge'  # дублируем крайние пиксели
+        )
+    
     return _build_quadtree_recursive(img_array, level=0, threshold=threshold, max_depth=max_depth)
 
 
-def render_compressed(root: QuadTree) -> Image.Image:
-    """Отрисовывает сжатое изображение БЕЗ сетки."""
+def render_compressed(root: QuadTree, original_size: tuple = None) -> Image.Image:
+    """Отрисовывает сжатое изображение (с обрезкой до исходного размера)."""
     compressed = root.get_image(level=999)
+    if original_size is not None:
+        w, h = original_size
+        compressed = compressed[:h, :w]
     return Image.fromarray(compressed.astype(np.uint8))
 
 

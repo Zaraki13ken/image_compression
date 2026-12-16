@@ -62,7 +62,7 @@ class QuadTree:
         
         if threshold > 0:
             # Порог по дисперсии (для сжатия реальных фото)
-            if np.var(img) <= threshold:
+            if max(np.var(img[:, :, c]) for c in range(3)) <= threshold:
                 return self
         else:
             # Строгая проверка как в статье (все пиксели равны)
@@ -80,54 +80,52 @@ class QuadTree:
 
         return self
 
-    def delete(self, x: int, y: int) -> bool:
-        """Удаляет область (делает листом с текущим средним цветом)."""
-        # Если координаты вне блока — ничего не делаем
-        if not (0 <= x < self.resolution[1] and 0 <= y < self.resolution[0]):
+    def delete(self, x: int, y: int, offset_x: int = 0, offset_y: int = 0) -> bool:
+        """Удаляет область (делает узел листом), используя глобальные координаты."""
+        h, w = self.resolution
+        if not (offset_x <= x < offset_x + w and offset_y <= y < offset_y + h):
             return False
 
-        # Если уже лист — удалять нечего
         if self.final:
             return False
 
-        # Проверяем, не попали ли мы в один из детей
-        h, w = self.resolution
+        # Определяем, в какой квадрант попадает точка
         half_h, half_w = h // 2, w // 2
         
-        # Координаты внутри NW
-        if x < half_w and y < half_h:
-            if self.north_west.delete(x, y):
-                # Если ребенок стал листом, а его соседи тоже листья — 
-                # можно схлопнуть узел (упрощение)
-                self._try_merge()
-                return True
-        elif x >= half_w and y < half_h:
-            if self.north_east.delete(x - half_w, y):
-                self._try_merge()
-                return True
-        elif x < half_w and y >= half_h:
-            if self.south_west.delete(x, y - half_h):
-                self._try_merge()
-                return True
-        else:
-            if self.south_east.delete(x - half_w, y - half_h):
-                self._try_merge()
-                return True
+        # Локальные координаты внутри блока
+        local_x = x - offset_x
+        local_y = y - offset_y
 
-        return False
+        if local_x < half_w and local_y < half_h:
+            result = self.north_west.delete(x, y, offset_x, offset_y)
+        elif local_x >= half_w and local_y < half_h:
+            result = self.north_east.delete(x, y, offset_x + half_w, offset_y)
+        elif local_x < half_w and local_y >= half_h:
+            result = self.south_west.delete(x, y, offset_x, offset_y + half_h)
+        else:
+            result = self.south_east.delete(x, y, offset_x + half_w, offset_y + half_h)
+
+        if result:
+            self._try_merge()
+        return result
 
     def _try_merge(self) -> None:
-        """Проверяет, можно ли схлопнуть узел (все дети — листья с похожим цветом)."""
+        """Пытается схлопнуть узел, если все дети — листья с одинаковым цветом."""
         if self.final:
             return
         children = [self.north_west, self.north_east, self.south_west, self.south_east]
         if all(c is not None and c.final for c in children):
-            # Если все дети — листья с одинаковым цветом, схлопываем
+            # Проверяем, что цвета всех детей совпадают (с допуском)
             colors = [c.mean for c in children]
-            if all(c == colors[0] for c in colors):
+            if all(self._color_close(c, colors[0]) for c in colors[1:]):
                 self.final = True
                 self.north_west = self.north_east = None
                 self.south_west = self.south_east = None
+
+    @staticmethod
+    def _color_close(c1, c2, tolerance: int = 10) -> bool:
+        """Проверяет, близки ли два цвета (с допуском)."""
+        return all(abs(a - b) <= tolerance for a, b in zip(c1, c2))
 
     def query_range(self, area: Rect, offset_x: int = 0, offset_y: int = 0,
                     found: Optional[List[Tuple[int, int, Tuple[int, int, int]]]] = None
